@@ -170,3 +170,15 @@ export async function logout(rawToken: string | undefined, db: Db = prisma): Pro
     data: { revokedAt: new Date() },
   });
 }
+
+// Used by GET /api/auth/me. The access token proves who the caller WAS when it was issued;
+// this checks the account still exists and is still active.
+export async function getCurrentUser(userId: string, db: Db = prisma): Promise<PublicUser> {
+  const user = await db.user.findUnique({ where: { id: userId } });
+
+  if (!user || !user.isActive) {
+    throw unauthorized("Invalid or expired token");
+  }
+
+  return toPublicUser(user);
+}

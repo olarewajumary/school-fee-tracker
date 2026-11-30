@@ -1,9 +1,11 @@
+import cookieParser from "cookie-parser";
 import express from "express";
 import { config } from "./config";
 import { errorHandler } from "./middleware/error-handler";
 import { notFoundHandler } from "./middleware/not-found";
 import { requestLogger } from "./middleware/request-logger";
 import { corsMiddleware, securityHeaders } from "./middleware/security";
+import { createAuthRouter } from "./routes/auth";
 import { createHealthRouter } from "./routes/health";
 
 export function createApp() {
@@ -14,8 +16,10 @@ export function createApp() {
   app.use(securityHeaders());
   app.use(corsMiddleware([config.CLIENT_URL]));
   app.use(express.json());
+  app.use(cookieParser());
 
   app.use("/api/health", createHealthRouter());
+  app.use("/api/auth", createAuthRouter());
 
   // These two MUST stay last: unmatched routes fall into the 404 handler,
   // and any error thrown anywhere above lands in the error handler.
