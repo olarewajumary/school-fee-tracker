@@ -5,6 +5,8 @@ import { config } from "../config";
 import { prisma } from "../db/client";
 import { AppError, unauthorized } from "../errors/app-error";
 import { authenticate } from "../middleware/authenticate";
+import { createRateLimiter } from "../middleware/rate-limit";
+import type { LimiterOptions } from "../middleware/rate-limit";
 import { validate } from "../middleware/validate";
 import { loginSchema, registerSchema } from "../schemas/auth";
 import type { LoginInput, RegisterInput } from "../schemas/auth";
@@ -12,6 +14,14 @@ import * as authService from "../services/auth-service";
 import type { Session } from "../services/auth-service";
 
 type Db = Prisma.TransactionClient;
+
+export type AuthLimits = { login: LimiterOptions; register: LimiterOptions };
+
+export const DEFAULT_AUTH_LIMITS: AuthLimits = {
+  // Only FAILED logins count, so normal use never trips it.
+  login: { windowMs: 15 * 60 * 1000, limit: 10, skipSuccessfulRequests: true },
+  register: { windowMs: 60 * 60 * 1000, limit: 10 },
+};
 
 const REFRESH_COOKIE = "refresh_token";
 const isProduction = config.NODE_ENV === "production";
@@ -51,17 +61,27 @@ function sessionBody(session: Session) {
 }
 
 // `db` defaults to the real client. Tests pass a transaction client that is always rolled back.
-export function createAuthRouter(db: Db = prisma) {
+// `limits` defaults to production values. Tests pass tiny limits so they can hit them quickly.
+export function createAuthRouter(db: Db = prisma, limits: AuthLimits = DEFAULT_AUTH_LIMITS) {
   const router = Router();
 
-  router.post("/register", validate({ body: registerSchema }), async (req, res) => {
-    const session = await authService.registerParent(req.body as RegisterInput, db);
+  // Created once per router, so each limiter keeps its own counters.
+  const registerLimiter = createRateLimiter(limits.register);
+  const loginLimiter = createRateLimiter(limits.login);
 
-    setRefreshCookie(res, session);
-    res.status(201).json(sessionBody(session));
-  });
+  router.post(
+    "/register",
+    registerLimiter,
+    validate({ body: registerSchema }),
+    async (req, res) => {
+      const session = await authService.registerParent(req.body as RegisterInput, db);
 
-  router.post("/login", validate({ body: loginSchema }), async (req, res) => {
+      setRefreshCookie(res, session);
+      res.status(201).json(sessionBody(session));
+    },
+  );
+
+  router.post("/login", loginLimiter, validate({ body: loginSchema }), async (req, res) => {
     const session = await authService.login(req.body as LoginInput, db);
 
     setRefreshCookie(res, session);

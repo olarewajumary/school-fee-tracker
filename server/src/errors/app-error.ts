@@ -5,6 +5,7 @@ export type ErrorCode =
   | "FORBIDDEN"
   | "NOT_FOUND"
   | "CONFLICT"
+  | "RATE_LIMITED"
   | "INTERNAL_ERROR";
 
 export class AppError extends Error {
@@ -37,3 +38,6 @@ export const notFound = (message = "Resource not found") => new AppError(404, "N
 
 export const conflict = (message = "Resource already exists", details?: unknown) =>
   new AppError(409, "CONFLICT", message, details);
+
+export const tooManyRequests = (message = "Too many requests, please try again later") =>
+  new AppError(429, "RATE_LIMITED", message);

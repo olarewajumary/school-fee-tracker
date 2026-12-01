@@ -12,6 +12,10 @@ export function createApp() {
   const app = express();
 
   app.disable("x-powered-by");
+  // In production the API sits behind Render's proxy. Trusting exactly one hop makes req.ip
+  // the real visitor's address. Without it, every visitor would share the proxy's IP and
+  // one person's failed logins could block everyone. Locally there is no proxy, so it stays off.
+  app.set("trust proxy", config.NODE_ENV === "production" ? 1 : false);
   app.use(requestLogger);
   app.use(securityHeaders());
   app.use(corsMiddleware([config.CLIENT_URL]));
