@@ -5,6 +5,9 @@ import { config } from "../config";
 import { AppError } from "../errors/app-error";
 import type { ErrorCode } from "../errors/app-error";
 
+const FOREIGN_KEY_MESSAGE =
+  "This record refers to, or is still used by, another record, so the change was not allowed";
+
 type NormalizedError = {
   status: number;
   code: ErrorCode;
@@ -47,6 +50,18 @@ function normalizeError(error: unknown): NormalizedError {
     if (error.code === "P2025") {
       return { status: 404, code: "NOT_FOUND", message: "Record not found" };
     }
+
+    if (error.code === "P2003") {
+      // No details on purpose: Prisma's meta names the constraint and the table.
+      return { status: 409, code: "CONFLICT", message: FOREIGN_KEY_MESSAGE };
+    }
+  }
+
+  if (
+    error instanceof Prisma.PrismaClientUnknownRequestError &&
+    /code:\s*"23001"/.test(error.message)
+  ) {
+    return { status: 409, code: "CONFLICT", message: FOREIGN_KEY_MESSAGE };
   }
 
   // express.json() throws this when the request body is not valid JSON.
@@ -62,8 +77,6 @@ function normalizeError(error: unknown): NormalizedError {
   return { status: 500, code: "INTERNAL_ERROR", message: "Internal server error" };
 }
 
-// Express only treats a function as an error handler if it has exactly 4 parameters,
-// so `_next` must stay even though we don't use it.
 export const errorHandler: ErrorRequestHandler = (error, req, res, next) => {
   if (res.headersSent) {
     next(error);
